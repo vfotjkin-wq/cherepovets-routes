@@ -291,6 +291,7 @@
   }
 
   let state = loadJsonStorage(STORAGE_KEY, {});
+  let allReviews = loadJsonStorage(LOCAL_REVIEWS_KEY, []);
   let currentRouteId = null;
   let currentObjectId = null;
   let toastTimer = null;
@@ -329,6 +330,7 @@
   const btnToggleReviews = document.getElementById('btn-toggle-reviews');
   const reviewForm = document.getElementById('review-form');
   const reviewAuthorInput = document.getElementById('review-author');
+  const reviewRouteSelect = document.getElementById('review-route');
   const reviewTextInput = document.getElementById('review-text');
   const reviewCharCount = document.getElementById('review-char-count');
   const reviewSubmitBtn = document.getElementById('review-submit');
@@ -344,6 +346,8 @@
   const detailProgressFill = document.getElementById('detail-progress-fill');
   const detailMapImg = document.getElementById('detail-map-img');
   const tasksList = document.getElementById('tasks-list');
+  const routeReviewsMarquee = document.getElementById('route-reviews-marquee');
+  const routeReviewsSubtitle = document.getElementById('route-reviews-subtitle');
 
   const objectSwitcher = document.getElementById('object-switcher');
   const objectDetailKicker = document.getElementById('object-detail-kicker');
@@ -381,6 +385,10 @@
     toastTimer = setTimeout(() => {
       toastEl.classList.remove('visible');
     }, 2400);
+  }
+
+  function getRouteById(routeId) {
+    return ROUTES.find((r) => r.id === routeId) || null;
   }
 
   function getRouteProgress(route) {
@@ -443,31 +451,96 @@
   }
 
   function renderReviewsList(reviews) {
-    const list = Array.isArray(reviews) ? reviews : [];
-    reviewsCountBadge.textContent = String(list.length);
+    allReviews = Array.isArray(reviews) ? reviews : [];
+    reviewsCountBadge.textContent = String(allReviews.length);
 
-    if (list.length === 0) {
+    if (allReviews.length === 0) {
       reviewsListEl.innerHTML = '<div class="reviews-empty">Пока нет отзывов — напишите первый!</div>';
+    } else {
+      reviewsListEl.innerHTML = allReviews
+        .map((item) => {
+          const starsCount = Math.min(5, Math.max(1, Number(item.rating) || 5));
+          const stars = '★'.repeat(starsCount) + '☆'.repeat(5 - starsCount);
+          const dateStr = formatReviewDate(item.createdAt);
+          const routeObj = item.routeId ? getRouteById(item.routeId) : null;
+          return `
+            <article class="review-item" role="listitem">
+              <div class="review-item-head">
+                <div class="review-item-author-group">
+                  <span class="review-item-author">${escapeHtml(item.author || 'Гость')}</span>
+                  ${routeObj ? `<span class="review-route-tag">${escapeHtml(routeObj.shortTitle)}</span>` : ''}
+                </div>
+                <span class="review-item-stars" aria-label="Оценка ${starsCount} из 5">${stars}</span>
+              </div>
+              <p class="review-item-text">${escapeHtml(item.text)}</p>
+              ${dateStr ? `<div class="review-item-date">${escapeHtml(dateStr)}</div>` : ''}
+            </article>
+          `;
+        })
+        .join('');
+    }
+
+    // Если сейчас открыта страница маршрута — сразу обновим круговорот отзывов внизу
+    if (currentRouteId) {
+      renderRouteReviewsMarquee(currentRouteId);
+    }
+  }
+
+  // Круговорот отзывов о конкретном маршруте (выезжают слева → едут направо → снова выезжают слева)
+  function renderRouteReviewsMarquee(routeId) {
+    const matched = allReviews.filter((r) => r.routeId === routeId);
+
+    if (matched.length === 0) {
+      routeReviewsSubtitle.textContent = 'Пока нет отзывов именно об этом маршруте';
+      routeReviewsMarquee.className = 'route-marquee-viewport is-empty';
+      routeReviewsMarquee.innerHTML = 'Будьте первым — выберите этот маршрут при написании отзыва на главной странице.';
       return;
     }
 
-    reviewsListEl.innerHTML = list
-      .map((item) => {
-        const starsCount = Math.min(5, Math.max(1, Number(item.rating) || 5));
-        const stars = '★'.repeat(starsCount) + '☆'.repeat(5 - starsCount);
-        const dateStr = formatReviewDate(item.createdAt);
-        return `
-          <article class="review-item" role="listitem">
+    const countWord = matched.length === 1 ? 'отзыв' : matched.length < 5 ? 'отзыва' : 'отзывов';
+    routeReviewsSubtitle.textContent = `${matched.length} ${countWord} — наведите курсор, чтобы остановить ленту`;
+    routeReviewsMarquee.className = 'route-marquee-viewport';
+
+    const buildCard = (item) => {
+      const starsCount = Math.min(5, Math.max(1, Number(item.rating) || 5));
+      const stars = '★'.repeat(starsCount) + '☆'.repeat(5 - starsCount);
+      const dateStr = formatReviewDate(item.createdAt);
+      return `
+        <article class="route-marquee-card">
+          <div>
             <div class="review-item-head">
               <span class="review-item-author">${escapeHtml(item.author || 'Гость')}</span>
               <span class="review-item-stars" aria-label="Оценка ${starsCount} из 5">${stars}</span>
             </div>
             <p class="review-item-text">${escapeHtml(item.text)}</p>
-            ${dateStr ? `<div class="review-item-date">${escapeHtml(dateStr)}</div>` : ''}
-          </article>
-        `;
-      })
-      .join('');
+          </div>
+          ${dateStr ? `<div class="review-item-date">${escapeHtml(dateStr)}</div>` : ''}
+        </article>
+      `;
+    };
+
+    const viewportW = routeReviewsMarquee.clientWidth || 1040;
+
+    if (matched.length < 3) {
+      // Для 1–2 отзывов не дублируем одинаковые карточки рядом: они плавно выезжают слева, проезжают направо и снова выходят слева
+      const cardsHtml = matched.map(buildCard).join('');
+      const durationSec = Math.max(14, Math.round((viewportW + matched.length * 300) / 72));
+      routeReviewsMarquee.innerHTML = `
+        <div class="route-marquee-track is-single-loop" style="--marquee-span: ${viewportW + 40}px; --marquee-duration: ${durationSec}s;">
+          ${cardsHtml}
+        </div>
+      `;
+    } else {
+      // От 3 и более отзывов — непрерывный бесшовный круговорот слева направо
+      const cardsHtml = matched.map(buildCard).join('');
+      const durationSec = Math.max(20, matched.length * 6);
+      routeReviewsMarquee.innerHTML = `
+        <div class="route-marquee-track is-continuous" style="--marquee-duration: ${durationSec}s;">
+          ${cardsHtml}
+          ${cardsHtml}
+        </div>
+      `;
+    }
   }
 
   function showModeNote(text) {
@@ -513,7 +586,8 @@
         action: 'addReview',
         author: payload.author,
         rating: String(payload.rating),
-        text: payload.text
+        text: payload.text,
+        routeId: payload.routeId || ''
       });
       const res = await fetch(`${apiUrl}${sep}${q.toString()}`, {
         method: 'GET',
@@ -550,6 +624,7 @@
       const data = await fetchNetworkState(shouldHit);
       setVisitCounterDisplay(Number(data.visits), 'live');
       renderReviewsList(data.reviews);
+      saveJsonStorage(LOCAL_REVIEWS_KEY, data.reviews || []);
     } catch (_) {
       setVisitCounterDisplay(null, 'local');
       showModeNote('Нет связи с сервером отзывов — попробуйте обновить чуть позже');
@@ -762,6 +837,7 @@
     updateDetailProgress(route);
 
     tasksList.innerHTML = route.tasks.map((task) => renderTaskCard(task)).join('');
+    renderRouteReviewsMarquee(route.id);
   }
 
   function renderPhotoBlock(taskId, photos, maxPhotos = 3) {
@@ -1210,6 +1286,21 @@
   document.getElementById('btn-back-routes').addEventListener('click', () => navigate('#/routes'));
   document.getElementById('btn-back-objects').addEventListener('click', () => navigate('#/objects'));
 
+  // Кнопка «Оставить отзыв» со страницы маршрута переносит на главную и подставляет этот маршрут
+  document.getElementById('btn-write-route-review').addEventListener('click', () => {
+    const targetRoute = currentRouteId || '';
+    navigate('#/');
+    if (reviewRouteSelect) {
+      reviewRouteSelect.value = targetRoute;
+    }
+    reviewsDock.classList.remove('collapsed');
+    btnToggleReviews.setAttribute('aria-expanded', 'true');
+    setTimeout(() => {
+      reviewTextInput.focus();
+      reviewsDock.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+  });
+
   // Панель отзывов
   btnToggleReviews.addEventListener('click', () => {
     const collapsed = reviewsDock.classList.toggle('collapsed');
@@ -1234,6 +1325,7 @@
     e.preventDefault();
     const author = reviewAuthorInput.value.trim().slice(0, 40) || 'Гость';
     const text = reviewTextInput.value.trim().slice(0, 320);
+    const routeId = reviewRouteSelect ? reviewRouteSelect.value : '';
 
     if (text.length < 2) {
       showToast('Напишите хотя бы пару слов в отзыве');
@@ -1247,7 +1339,7 @@
       return;
     }
 
-    const payload = { author, rating: selectedRating, text };
+    const payload = { author, rating: selectedRating, text, routeId };
     reviewSubmitBtn.disabled = true;
     reviewSubmitBtn.textContent = 'Отправка…';
 
@@ -1269,6 +1361,7 @@
           author,
           rating: selectedRating,
           text,
+          routeId,
           createdAt: new Date().toISOString()
         });
         saveJsonStorage(LOCAL_REVIEWS_KEY, localReviews);
@@ -1279,6 +1372,7 @@
       lastSubmitAt = now;
       reviewTextInput.value = '';
       reviewCharCount.textContent = '0 / 320';
+      if (reviewRouteSelect) reviewRouteSelect.value = '';
       updateStarPicker(5);
     } catch (_) {
       showToast('Не удалось отправить отзыв, проверьте сеть');

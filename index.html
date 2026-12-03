@@ -46,7 +46,7 @@
           </div>
         </div>
 
-        <!-- Панель отзывов справа с краю -->
+        <!-- Панель отзывов по центру под кнопками -->
         <aside class="reviews-dock" id="reviews-dock" aria-label="Отзывы о прогулках">
           <div class="reviews-dock-head">
             <div class="reviews-dock-title-wrap">
@@ -91,6 +91,17 @@
                   <button type="button" class="star-btn active" data-star="4" aria-label="4 звезды">★</button>
                   <button type="button" class="star-btn active" data-star="5" aria-label="5 звёзд">★</button>
                 </div>
+              </div>
+              <div class="review-route-row">
+                <label class="sr-only" for="review-route">Маршрут (необязательно)</label>
+                <select id="review-route" class="review-select" aria-label="Выберите маршрут (необязательно)">
+                  <option value="">Без привязки к маршруту (общий отзыв)</option>
+                  <option value="razvlekatelniy">Маршрут «Развлекательный»</option>
+                  <option value="zarechenskiy">Маршрут «Зареченский»</option>
+                  <option value="sportivniy">Маршрут «Спортивный»</option>
+                  <option value="muzeyniy">Маршрут «Музейный»</option>
+                  <option value="naberezhnaya">Маршрут «Набережная»</option>
+                </select>
               </div>
               <textarea
                 id="review-text"
@@ -196,6 +207,18 @@
           </div>
           <div id="tasks-list" class="tasks-list"></div>
         </div>
+
+        <!-- Круговорот отзывов о маршруте в самом низу страницы -->
+        <section class="route-reviews-section" id="route-reviews-section" aria-label="Отзывы о маршруте">
+          <div class="route-reviews-head">
+            <div>
+              <h3 class="tasks-heading">Отзывы о маршруте</h3>
+              <span class="tasks-hint" id="route-reviews-subtitle">Впечатления прогулявшихся по этому маршруту</span>
+            </div>
+            <button type="button" id="btn-write-route-review" class="subtle-btn">Оставить отзыв</button>
+          </div>
+          <div id="route-reviews-marquee" class="route-marquee-viewport"></div>
+        </section>
       </main>
     </section>
 

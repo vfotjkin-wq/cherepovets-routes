@@ -2,19 +2,29 @@
  * Бесплатный сетевой бэкенд для сайта «Не просто прогулка»
  * Работает на Google Apps Script + Google Таблицы (бесплатно, без VPN, без карты).
  *
- * Инструкция по установке:
- * 1. Создайте новую Google Таблицу (sheets.new).
- * 2. В меню откройте: Расширения → Apps Script.
- * 3. Удалите всё из редактора и вставьте этот код.
- * 4. Нажмите «Начать развертывание» → «Новое развертывание» → тип «Веб-приложение».
- *    - Запуск от имени: «От моего имени» (Me)
- *    - У кого есть доступ: «Все» (Anyone)
- * 5. Скопируйте полученный URL (заканчивается на /exec) и вставьте в app.js в поле NETWORK_CONFIG.apiUrl.
+ * Инструкция по установке / обновлению:
+ * 1. Откройте вашу Google Таблицу → Расширения → Apps Script.
+ * 2. Замените весь код этим файлом и сохраните.
+ * 3. Если разворачиваете впервые:
+ *    «Начать развертывание» → «Новое развертывание» → «Веб-приложение» →
+ *    Запуск от имени: «От моего имени», Доступ: «Все».
+ *    Если уже разворачивали раньше (чтобы сохранить тот же URL):
+ *    «Начать развертывание» → «Управление развертываниями» → значок карандаша →
+ *    Версия: «Новая версия» → «Развернуть».
  */
 
 const STATS_SHEET = 'Stats';
 const REVIEWS_SHEET = 'Reviews';
-const MAX_REVIEWS_RETURNED = 50;
+const MAX_REVIEWS_RETURNED = 80;
+
+const ALLOWED_ROUTES = {
+  '': true,
+  razvlekatelniy: true,
+  zarechenskiy: true,
+  sportivniy: true,
+  muzeyniy: true,
+  naberezhnaya: true
+};
 
 function getOrCreateSheets() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -31,10 +41,18 @@ function getOrCreateSheets() {
   let reviews = ss.getSheetByName(REVIEWS_SHEET);
   if (!reviews) {
     reviews = ss.insertSheet(REVIEWS_SHEET);
-    reviews.appendRow(['id', 'author', 'rating', 'text', 'createdAt']);
+    reviews.appendRow(['id', 'author', 'rating', 'text', 'createdAt', 'routeId']);
+  } else if (!reviews.getRange('F1').getValue()) {
+    // Мягкое обновление существующей таблицы: добавляем заголовок 6-й колонки routeId
+    reviews.getRange('F1').setValue('routeId');
   }
 
   return { stats, reviews };
+}
+
+function sanitizeRouteId(raw) {
+  const val = String(raw || '').trim();
+  return ALLOWED_ROUTES[val] ? val : '';
 }
 
 function readState(incrementHit) {
@@ -52,7 +70,7 @@ function readState(incrementHit) {
     const list = [];
     if (lastRow > 1) {
       const startRow = Math.max(2, lastRow - MAX_REVIEWS_RETURNED + 1);
-      const values = reviews.getRange(startRow, 1, lastRow - startRow + 1, 5).getValues();
+      const values = reviews.getRange(startRow, 1, lastRow - startRow + 1, 6).getValues();
       for (let i = values.length - 1; i >= 0; i--) {
         const row = values[i];
         if (!row[3]) continue;
@@ -61,7 +79,8 @@ function readState(incrementHit) {
           author: String(row[1] || 'Гость'),
           rating: Math.min(5, Math.max(1, Number(row[2]) || 5)),
           text: String(row[3] || ''),
-          createdAt: String(row[4] || '')
+          createdAt: String(row[4] || ''),
+          routeId: sanitizeRouteId(row[5])
         });
       }
     }
@@ -76,6 +95,7 @@ function appendReview(payload) {
   const author = String(payload.author || 'Гость').trim().slice(0, 40) || 'Гость';
   const text = String(payload.text || '').trim().slice(0, 320);
   const rating = Math.min(5, Math.max(1, Math.round(Number(payload.rating) || 5)));
+  const routeId = sanitizeRouteId(payload.routeId);
 
   if (text.length < 2) {
     return { ok: false, error: 'Слишком короткий отзыв' };
@@ -87,10 +107,10 @@ function appendReview(payload) {
     const { reviews } = getOrCreateSheets();
     const id = 'rev_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
     const createdAt = new Date().toISOString();
-    reviews.appendRow([id, author, rating, text, createdAt]);
+    reviews.appendRow([id, author, rating, text, createdAt, routeId]);
     return {
       ok: true,
-      review: { id: id, author: author, rating: rating, text: text, createdAt: createdAt }
+      review: { id: id, author: author, rating: rating, text: text, createdAt: createdAt, routeId: routeId }
     };
   } finally {
     lock.releaseLock();
