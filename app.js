@@ -1,7 +1,18 @@
 (() => {
   'use strict';
 
+  // ==========================================================================
+  // Сетевое подключение (бесплатный бэкенд на Google Apps Script + Google Таблицы)
+  // После развертывания backend/Code.gs вставьте сюда URL веб-приложения (.../exec).
+  // ==========================================================================
+  const NETWORK_CONFIG = {
+    apiUrl: 'https://script.google.com/macros/s/AKfycbw-Ne6GPYITC5WhJhc5DDarXjmnPq6RIDbEORdQts0pnoP0hn1iaGzECPdnwjigIZ3F/exec'
+  };
+
   const STORAGE_KEY = 'cherepovets_routes_state_v1';
+  const LOCAL_REVIEWS_KEY = 'cherepovets_local_reviews_v1';
+  const LOCAL_VISITS_KEY = 'cherepovets_local_visits_v1';
+  const SESSION_HIT_KEY = 'cherepovets_visit_counted_v1';
 
   const ICONS = {
     entertainment:
@@ -249,28 +260,44 @@
     }
   ];
 
-  // Безопасная работа с localStorage
-  function loadState() {
+  // Безопасная работа с localStorage / sessionStorage
+  function loadJsonStorage(key, fallback) {
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      return raw ? JSON.parse(raw) : {};
+      const raw = window.localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
     } catch (_) {
-      return {};
+      return fallback;
     }
   }
 
-  function saveState() {
+  function saveJsonStorage(key, value) {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(key, JSON.stringify(value));
     } catch (_) {
-      // Игнорируем переполнение или ограничения приватного режима
+      // Игнорируем ограничения приватного режима
     }
   }
 
-  let state = loadState();
+  function isNewVisitSession() {
+    try {
+      if (window.sessionStorage.getItem(SESSION_HIT_KEY)) {
+        return false;
+      }
+      window.sessionStorage.setItem(SESSION_HIT_KEY, '1');
+      return true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  let state = loadJsonStorage(STORAGE_KEY, {});
   let currentRouteId = null;
   let currentObjectId = null;
   let toastTimer = null;
+
+  // Состояние отзывов
+  let selectedRating = 5;
+  let lastSubmitAt = 0;
 
   // Таймер для задания «Тихий час»
   let silenceInterval = null;
@@ -291,6 +318,21 @@
   const viewDetail = document.getElementById('view-detail');
   const viewObjects = document.getElementById('view-objects');
   const viewObjectDetail = document.getElementById('view-object-detail');
+
+  const visitCountEl = document.getElementById('visit-count');
+  const visitStatusDot = document.getElementById('visit-status-dot');
+  const reviewsDock = document.getElementById('reviews-dock');
+  const reviewsListEl = document.getElementById('reviews-list');
+  const reviewsCountBadge = document.getElementById('reviews-count-badge');
+  const reviewsModeNote = document.getElementById('reviews-mode-note');
+  const btnRefreshReviews = document.getElementById('btn-refresh-reviews');
+  const btnToggleReviews = document.getElementById('btn-toggle-reviews');
+  const reviewForm = document.getElementById('review-form');
+  const reviewAuthorInput = document.getElementById('review-author');
+  const reviewTextInput = document.getElementById('review-text');
+  const reviewCharCount = document.getElementById('review-char-count');
+  const reviewSubmitBtn = document.getElementById('review-submit');
+  const starPicker = document.getElementById('star-picker');
 
   const routesGrid = document.getElementById('routes-grid');
   const objectsGrid = document.getElementById('objects-grid');
@@ -317,6 +359,10 @@
 
   const confirmModal = document.getElementById('confirm-modal');
   const toastEl = document.getElementById('toast');
+
+  function saveState() {
+    saveJsonStorage(STORAGE_KEY, state);
+  }
 
   function getTaskState(taskId) {
     if (!state[taskId]) {
@@ -362,6 +408,169 @@
       .replace(/"/g, '&quot;');
   }
 
+  function formatReviewDate(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      return d.toLocaleDateString('ru-RU', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    } catch (_) {
+      return '';
+    }
+  }
+
+  // ==========================================================================
+  // Реальный сетевой счётчик посещений и отзывы
+  // ==========================================================================
+  function hasLiveApi() {
+    const url = (NETWORK_CONFIG.apiUrl || '').trim();
+    return url.startsWith('https://');
+  }
+
+  function setVisitCounterDisplay(count, mode) {
+    if (typeof count === 'number' && !Number.isNaN(count)) {
+      visitCountEl.textContent = count.toLocaleString('ru-RU');
+    } else {
+      visitCountEl.textContent = '—';
+    }
+    visitStatusDot.classList.toggle('is-live', mode === 'live');
+    visitStatusDot.classList.toggle('is-local', mode === 'local');
+  }
+
+  function renderReviewsList(reviews) {
+    const list = Array.isArray(reviews) ? reviews : [];
+    reviewsCountBadge.textContent = String(list.length);
+
+    if (list.length === 0) {
+      reviewsListEl.innerHTML = '<div class="reviews-empty">Пока нет отзывов — напишите первый!</div>';
+      return;
+    }
+
+    reviewsListEl.innerHTML = list
+      .map((item) => {
+        const starsCount = Math.min(5, Math.max(1, Number(item.rating) || 5));
+        const stars = '★'.repeat(starsCount) + '☆'.repeat(5 - starsCount);
+        const dateStr = formatReviewDate(item.createdAt);
+        return `
+          <article class="review-item" role="listitem">
+            <div class="review-item-head">
+              <span class="review-item-author">${escapeHtml(item.author || 'Гость')}</span>
+              <span class="review-item-stars" aria-label="Оценка ${starsCount} из 5">${stars}</span>
+            </div>
+            <p class="review-item-text">${escapeHtml(item.text)}</p>
+            ${dateStr ? `<div class="review-item-date">${escapeHtml(dateStr)}</div>` : ''}
+          </article>
+        `;
+      })
+      .join('');
+  }
+
+  function showModeNote(text) {
+    if (!text) {
+      reviewsModeNote.textContent = '';
+      reviewsModeNote.classList.add('hidden');
+    } else {
+      reviewsModeNote.textContent = text;
+      reviewsModeNote.classList.remove('hidden');
+    }
+  }
+
+  async function fetchNetworkState(incrementHit) {
+    const apiUrl = NETWORK_CONFIG.apiUrl.trim();
+    const sep = apiUrl.includes('?') ? '&' : '?';
+    const url = `${apiUrl}${sep}action=init&hit=${incrementHit ? '1' : '0'}&_t=${Date.now()}`;
+    const res = await fetch(url, { method: 'GET', redirect: 'follow' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data || data.ok === false) {
+      throw new Error((data && data.error) || 'Ошибка ответа сервера');
+    }
+    return data;
+  }
+
+  async function postReviewToNetwork(payload) {
+    const apiUrl = NETWORK_CONFIG.apiUrl.trim();
+    try {
+      const res = await fetch(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'addReview', ...payload }),
+        redirect: 'follow'
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data && data.ok) return data;
+      throw new Error((data && data.error) || 'Ошибка сохранения');
+    } catch (_) {
+      // Надёжный GET-фолбэк для мобильных браузеров при редиректе Google Apps Script
+      const sep = apiUrl.includes('?') ? '&' : '?';
+      const q = new URLSearchParams({
+        action: 'addReview',
+        author: payload.author,
+        rating: String(payload.rating),
+        text: payload.text
+      });
+      const res = await fetch(`${apiUrl}${sep}${q.toString()}`, {
+        method: 'GET',
+        redirect: 'follow'
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!data || !data.ok) {
+        throw new Error((data && data.error) || 'Не удалось сохранить отзыв');
+      }
+      return data;
+    }
+  }
+
+  async function initNetworkFeatures(incrementHit = true) {
+    const shouldHit = incrementHit && isNewVisitSession();
+
+    if (!hasLiveApi()) {
+      let localVisits = Number(loadJsonStorage(LOCAL_VISITS_KEY, 0)) || 0;
+      if (shouldHit || localVisits === 0) {
+        localVisits += 1;
+        saveJsonStorage(LOCAL_VISITS_KEY, localVisits);
+      }
+      const localReviews = loadJsonStorage(LOCAL_REVIEWS_KEY, []);
+      setVisitCounterDisplay(localVisits, 'local');
+      renderReviewsList(localReviews);
+      showModeNote('Локальный режим · вставьте URL из backend/Code.gs в app.js для общей сети');
+      return;
+    }
+
+    showModeNote('');
+    btnRefreshReviews.classList.add('spinning');
+    try {
+      const data = await fetchNetworkState(shouldHit);
+      setVisitCounterDisplay(Number(data.visits), 'live');
+      renderReviewsList(data.reviews);
+    } catch (_) {
+      setVisitCounterDisplay(null, 'local');
+      showModeNote('Нет связи с сервером отзывов — попробуйте обновить чуть позже');
+      const cached = loadJsonStorage(LOCAL_REVIEWS_KEY, []);
+      renderReviewsList(cached);
+    } finally {
+      btnRefreshReviews.classList.remove('spinning');
+    }
+  }
+
+  function updateStarPicker(rating) {
+    selectedRating = rating;
+    starPicker.querySelectorAll('.star-btn').forEach((btn) => {
+      const val = Number(btn.dataset.star);
+      btn.classList.toggle('active', val <= rating);
+    });
+  }
+
+  // ==========================================================================
+  // Навигация (hash-роутинг)
+  // ==========================================================================
   function hideAllViews() {
     viewHero.classList.add('hidden');
     viewRoutes.classList.add('hidden');
@@ -370,9 +579,6 @@
     viewObjectDetail.classList.add('hidden');
   }
 
-  // ==========================================================================
-  // Навигация (hash-роутинг, полностью совместимо с GitHub Pages и Cloudflare)
-  // ==========================================================================
   function navigate(hash) {
     if (window.location.hash !== hash) {
       window.location.hash = hash;
@@ -1004,6 +1210,84 @@
   document.getElementById('btn-back-routes').addEventListener('click', () => navigate('#/routes'));
   document.getElementById('btn-back-objects').addEventListener('click', () => navigate('#/objects'));
 
+  // Панель отзывов
+  btnToggleReviews.addEventListener('click', () => {
+    const collapsed = reviewsDock.classList.toggle('collapsed');
+    btnToggleReviews.setAttribute('aria-expanded', String(!collapsed));
+  });
+
+  btnRefreshReviews.addEventListener('click', () => {
+    initNetworkFeatures(false);
+  });
+
+  starPicker.addEventListener('click', (e) => {
+    const btn = e.target.closest('.star-btn');
+    if (!btn) return;
+    updateStarPicker(Number(btn.dataset.star) || 5);
+  });
+
+  reviewTextInput.addEventListener('input', () => {
+    reviewCharCount.textContent = `${reviewTextInput.value.length} / 320`;
+  });
+
+  reviewForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const author = reviewAuthorInput.value.trim().slice(0, 40) || 'Гость';
+    const text = reviewTextInput.value.trim().slice(0, 320);
+
+    if (text.length < 2) {
+      showToast('Напишите хотя бы пару слов в отзыве');
+      reviewTextInput.focus();
+      return;
+    }
+
+    const now = Date.now();
+    if (now - lastSubmitAt < 8000) {
+      showToast('Подождите пару секунд перед следующей отправкой');
+      return;
+    }
+
+    const payload = { author, rating: selectedRating, text };
+    reviewSubmitBtn.disabled = true;
+    reviewSubmitBtn.textContent = 'Отправка…';
+
+    try {
+      if (hasLiveApi()) {
+        const res = await postReviewToNetwork(payload);
+        if (typeof res.visits === 'number') {
+          setVisitCounterDisplay(res.visits, 'live');
+        }
+        if (Array.isArray(res.reviews)) {
+          renderReviewsList(res.reviews);
+          saveJsonStorage(LOCAL_REVIEWS_KEY, res.reviews);
+        }
+        showToast('Отзыв опубликован');
+      } else {
+        const localReviews = loadJsonStorage(LOCAL_REVIEWS_KEY, []);
+        localReviews.unshift({
+          id: `local_${now}`,
+          author,
+          rating: selectedRating,
+          text,
+          createdAt: new Date().toISOString()
+        });
+        saveJsonStorage(LOCAL_REVIEWS_KEY, localReviews);
+        renderReviewsList(localReviews);
+        showToast('Отзыв добавлен (локальный режим)');
+      }
+
+      lastSubmitAt = now;
+      reviewTextInput.value = '';
+      reviewCharCount.textContent = '0 / 320';
+      updateStarPicker(5);
+    } catch (_) {
+      showToast('Не удалось отправить отзыв, проверьте сеть');
+    } finally {
+      reviewSubmitBtn.disabled = false;
+      reviewSubmitBtn.textContent = 'Отправить';
+    }
+  });
+
   routesGrid.addEventListener('click', (e) => {
     const card = e.target.closest('[data-route-id]');
     if (!card) return;
@@ -1242,4 +1526,5 @@
 
   // Старт
   handleRouteChange();
+  initNetworkFeatures(true);
 })();

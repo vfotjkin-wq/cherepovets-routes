@@ -16,22 +16,97 @@
         <div class="hero-overlay"></div>
       </div>
 
-      <div class="hero-content">
-        <h1 class="hero-slogan">Не просто прогулка: исследуй, разгадывай, открывай.</h1>
-        <div class="hero-actions">
-          <button type="button" id="btn-to-routes" class="hero-cta">
-            <span>Интерактивные маршруты</span>
-            <svg class="icon-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-              <path d="M4.5 10h11m0 0-4.25-4.25M15.5 10l-4.25 4.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
-          <button type="button" id="btn-to-objects" class="hero-cta">
-            <span>Важные объекты</span>
-            <svg class="icon-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-              <path d="M4.5 10h11m0 0-4.25-4.25M15.5 10l-4.25 4.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
+      <!-- Счётчик посещений в верхнем левом углу -->
+      <div class="hero-visit-badge" id="visit-badge" aria-live="polite" title="Счётчик посещений сайта">
+        <span class="visit-status-dot" id="visit-status-dot" aria-hidden="true"></span>
+        <svg class="visit-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="M2.5 10s2.8-4.75 7.5-4.75S17.5 10 17.5 10s-2.8 4.75-7.5 4.75S2.5 10 2.5 10Z" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="10" cy="10" r="2.25" stroke="currentColor" stroke-width="1.45"/>
+        </svg>
+        <span class="visit-label">Посещений:</span>
+        <span class="visit-count" id="visit-count">—</span>
+      </div>
+
+      <div class="hero-layout">
+        <div class="hero-content">
+          <h1 class="hero-slogan">Не просто прогулка: исследуй, разгадывай, открывай.</h1>
+          <div class="hero-actions">
+            <button type="button" id="btn-to-routes" class="hero-cta">
+              <span>Интерактивные маршруты</span>
+              <svg class="icon-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M4.5 10h11m0 0-4.25-4.25M15.5 10l-4.25 4.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <button type="button" id="btn-to-objects" class="hero-cta">
+              <span>Важные объекты</span>
+              <svg class="icon-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M4.5 10h11m0 0-4.25-4.25M15.5 10l-4.25 4.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
         </div>
+
+        <!-- Панель отзывов справа с краю -->
+        <aside class="reviews-dock" id="reviews-dock" aria-label="Отзывы о прогулках">
+          <div class="reviews-dock-head">
+            <div class="reviews-dock-title-wrap">
+              <h2 class="reviews-dock-title">Отзывы</h2>
+              <span class="reviews-count-badge" id="reviews-count-badge">0</span>
+            </div>
+            <div class="reviews-dock-tools">
+              <button type="button" id="btn-refresh-reviews" class="dock-icon-btn" title="Обновить отзывы" aria-label="Обновить отзывы">
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path d="M16 10a6 6 0 1 1-1.6-4.1M16 4v3.2h-3.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+              <button type="button" id="btn-toggle-reviews" class="dock-icon-btn" title="Свернуть или развернуть отзывы" aria-label="Свернуть отзывы" aria-expanded="true">
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path d="M5.5 8 10 12.5 14.5 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="reviews-dock-body" id="reviews-dock-body">
+            <div class="reviews-mode-note hidden" id="reviews-mode-note"></div>
+
+            <div class="reviews-list" id="reviews-list" role="list">
+              <div class="reviews-empty">Загрузка отзывов…</div>
+            </div>
+
+            <form class="review-form" id="review-form" novalidate>
+              <div class="review-form-top">
+                <input
+                  type="text"
+                  id="review-author"
+                  class="review-input"
+                  maxlength="40"
+                  placeholder="Ваше имя (необязательно)"
+                  autocomplete="name"
+                >
+                <div class="star-picker" id="star-picker" role="radiogroup" aria-label="Оценка">
+                  <button type="button" class="star-btn active" data-star="1" aria-label="1 звезда">★</button>
+                  <button type="button" class="star-btn active" data-star="2" aria-label="2 звезды">★</button>
+                  <button type="button" class="star-btn active" data-star="3" aria-label="3 звезды">★</button>
+                  <button type="button" class="star-btn active" data-star="4" aria-label="4 звезды">★</button>
+                  <button type="button" class="star-btn active" data-star="5" aria-label="5 звёзд">★</button>
+                </div>
+              </div>
+              <textarea
+                id="review-text"
+                class="review-textarea"
+                rows="2"
+                maxlength="320"
+                placeholder="Напишите отзыв о маршрутах или объектах…"
+                required
+              ></textarea>
+              <div class="review-form-foot">
+                <span class="review-char-count" id="review-char-count">0 / 320</span>
+                <button type="submit" id="review-submit" class="review-submit-btn">Отправить</button>
+              </div>
+            </form>
+          </div>
+        </aside>
       </div>
     </section>
 
